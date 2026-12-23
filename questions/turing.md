@@ -2,6 +2,158 @@
 
 # A
 
+- in GM and TL, which represents the wave length
+
+No single constant does: the wavelength comes out of the diffusion rates
+(`gm_Da`/`gm_Dh`, `tl_d_a`/`tl_d_h`) together with the reaction slopes, and the
+diffusion rates are the knob you'd use to change it.
+
+A spatial wave with wavenumber `k` grows at the largest eigenvalue of
+`J - k^2 * D`, where `J` holds the reaction slopes (`tl_a, tl_b, tl_c, tl_d`
+for TL); the wave you see is the `k` that grows fastest, with wavelength
+`λ = 2π / k`. With the current v1 values (`a = 1, b = -1, c = 3, d = -1.5,
+D = (1, 20)`) that is about `11.5` px (the Laplacian uses a 1-pixel step), and
+only waves between about `6.9` and `20.9` px grow at all. GM gives about the
+same number near equilibrium, since the TL coefficients are GM's slopes at
+`(1, 1)`; its nonlinear terms then adjust the final spacing a little.
+
+To change the spacing: multiplying both diffusion rates by `s` (same ratio)
+scales the wavelength by `√s`, the cleanest knob (keep `20 * s * dt < 0.25`
+for Euler stability); changing only `Dh/Da` mostly decides whether a pattern
+forms at all and shifts the wavelength only a little; scaling all of `J` by
+`r` scales the wavelength by `1/√r`.
+
+- L explain reaction slope, wavenumber, and what is the wave I end up seeing?
+  can you describe the wave in either GM or TL simulation results, and why I
+  can only see the fastest growing wave?
+
+Reaction slope: the reaction terms say how fast A and H change at a pixel,
+ignoring neighbours. Near equilibrium (`A = H = 1`) they act like four slopes:
+
+- `tl_a = ∂F/∂A = +1`: extra A speeds up A's own growth (A boosts itself).
+- `tl_b = ∂F/∂H = -1`: extra H slows A down (H suppresses A).
+- `tl_c = ∂G/∂A = +3`: extra A makes H.
+- `tl_d = ∂G/∂H = -1.5`: extra H decays.
+
+For example, a pixel with `0.1` more A than equilibrium has A rising at an
+extra `0.1` per time unit because `tl_a = 1`. TL uses only these four numbers;
+GM uses the full curved formulas, which look the same near `(1, 1)`.
+
+Wavenumber: think of the deviation from equilibrium as a wave across the
+screen, `cos(k * x)`. `k = 2π / λ`, in radians per pixel, says how fast it
+wiggles: large `k` means fine ripples, small `k` means broad swells. Diffusion
+acts on such a wave simply, because the Laplacian of `cos(kx)` is
+`-k^2 * cos(kx)`: diffusion flattens each wave at a rate of `D * k^2`, so short
+waves are smoothed much faster than long ones.
+
+Why a middle-sized wave grows: the growth rates for the current TL values,
+from `J - k^2 * D`, are
+
+- `λ = 4` px: `-1.53`
+- `λ = 7` px: `+0.02`
+- `λ = 9` px: `+0.25`
+- `λ = 11.5` px: `+0.32` (fastest)
+- `λ = 15` px: `+0.26`
+- `λ = 21` px: `0.00`
+- `λ = 40` px: `-0.51`
+- flat (`λ = ∞`): `-0.25`
+
+Very long waves and flat changes barely feel diffusion, and the reaction on
+its own is stable (trace < 0, det > 0), so they die out; that's why the
+equilibrium is stable without space. Very short waves die because both
+substances diffuse away faster than the reaction can build them. In between
+(about `7`-`21` px) a bump of A is narrow enough that A, diffusing slowly,
+stays piled up and keeps boosting itself, while the H it makes diffuses `20`
+times faster, leaks out of the bump and suppresses A around it instead: "local
+activation, lateral inhibition". How far H spreads compared with A sets the
+best size, about `11.5` px.
+
+Why the fastest wave takes over: the starting noise contains every wavelength
+at about the same tiny strength, and each grows or shrinks as
+`e^(growth * t)`, so small rate differences snowball. `11.5` px vs `7` px
+differ by `e^(0.29 * t)`, about `6000` times at `t = 30`, but `11.5` px vs `9`
+or `15` px differ only by `e^(0.06 * t)`, a much slower race. So you see a
+narrow band around the fastest wavelength (roughly `9`-`15` px), not one
+perfect wavelength, while decaying wavelengths vanish completely. In v1
+(`dt = 0.01`, one step per frame) `t = 30` is `3000` frames, about `50` s at
+60 fps.
+
+What you see in TL: at first a faint, blurry, maze-like texture with a typical
+spacing of about `11.5` px; the noise lays the waves in random directions, so
+they overlap into irregular blobs and worms rather than neat stripes. It never
+settles: a linear model has no brake, so the contrast keeps growing
+exponentially until the values blow up (or hit `0` / `tl_MAX` with
+`tl_CLAMP = 1`), while the spacing stays the same.
+
+What you see in GM: the start looks the same, since near equilibrium GM is TL.
+Then the nonlinear terms take over: with `kappa = 0` the high points sharpen
+into isolated round activator spots (peaks around `3.5`), each in a halo of
+inhibitor. Spots compete, so one too close to another is suppressed and a new
+one can appear in an open area, ending in a stable, roughly hexagonal scatter
+of spots about one wavelength apart (around `10`-`12` px; the nonlinearity
+shifts the linear prediction a little). Raising `kappa` to about `0.1`
+saturates A's self-boost and turns the spots into stripes or labyrinths with
+about the same spacing.
+
+In short, the linear analysis predicts the spacing and the early look, and
+GM's nonlinearity decides the final shape (spots or stripes) and stops the
+growth.
+
+- i see, so the reaction terms are partial derivatives and all that matter is
+  the formula itself where tl is linear and gm is polynomial.
+
+  and for wavenumber, is that simply frequency?
+  why did turing assume there is a wave that forms around equilibrium?
+  when describing the wave using `J - k^2 * D`, are we using scalars from a NxN matrix (N is #substances) and are we
+  describing the wave of a certain point?
+
+Partly: the slopes are the partial derivatives of the reaction terms at
+equilibrium; TL's terms are linear, so they equal their slopes everywhere, but
+GM's are rational (`a^2 / h`), not polynomial, so its slopes hold only near
+`(1, 1)`.
+
+Wavenumber is spatial frequency in radians per pixel (`k = 2π / λ`); the
+ordinary spatial frequency, cycles per pixel, is `1 / λ = k / 2π`.
+
+Turing didn't assume a wave: he assumed the tissue starts at a uniform
+equilibrium with small random disturbances, and any disturbance can be written
+as a sum of sine waves, each evolving independently in the linear equations.
+Waves are just the tool for asking which disturbances grow.
+
+`J - k^2 * D` is an `N x N` matrix (`2 x 2` here) of scalars, but it describes
+one whole wave across the entire tissue, not a point: its largest eigenvalue is
+that wave's growth rate everywhere, and its eigenvector is the A-to-H ratio
+inside the wave.
+
+- any disturbance can be written as a sum of sine waves -> looks like it's
+  derived from a more general conclusion. for the math background part, turing
+  said "What is chiefly required is an understanding of the solution of linear
+  differential equations with constant coefficients", and which is the linear
+  differential equation that have the solution as the formula presented below
+  (Sum of Ae^bt). is that an assumption in biology that the growth rate is
+  proportional to the amount where it translates to math being 'a function
+  having its first order differential to be itself' which is Ae^x (for small
+  number of colony)
+
+Yes, it's Fourier analysis: any reasonable function on a ring is a Fourier
+series (a sum of sines and cosines), and those waves are useful here because
+the Laplacian only rescales each one (by `-k^2`), so diffusion never mixes
+them.
+
+The equation is a linear system with constant coefficients, `dx/dt = M x`
+(here `x` = deviations of A and H, `M = J - k^2 * D` for one wave), and its
+solution is `x(t) = Σ A_i v_i e^(λ_i t)` with `λ_i, v_i` the eigenvalues and
+eigenvectors of `M`; with one variable it's just `dx/dt = λx`, so
+`x = A e^(λt)`.
+
+No, it's not a biological assumption but a mathematical consequence: near
+equilibrium, the first-order Taylor term makes every rate proportional to the
+deviation (rate ≈ slope × deviation), which is why exponentials appear. It
+looks like a small colony's growth, but here the quantity is a deviation that
+can be negative, and `λ` can be negative (decay) or complex (oscillation).
+
+---
+
 - > With a large random start, the linear model behaves the same, only sooner,
   > since the same wavelength wins.
 
